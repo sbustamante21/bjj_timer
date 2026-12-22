@@ -10,8 +10,24 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 type Phase = 'IDLE' | 'PREP' | 'WORK' | 'REST' | 'FINISHED';
+
+type Preset = {
+  id: string;
+  label: string;
+  rounds: number;
+  prepSeconds: number;
+  workSeconds: number;
+  restSeconds: number;
+};
+
+const PRESETS: Preset[] = [
+  { id: 'ibjjf', label: 'IBJJF', rounds: 5, prepSeconds: 5, workSeconds: 300, restSeconds: 60 },
+  { id: 'positional', label: 'Positional', rounds: 6, prepSeconds: 5, workSeconds: 180, restSeconds: 30 },
+  { id: 'openmat', label: 'Open Mat', rounds: 6, prepSeconds: 5, workSeconds: 360, restSeconds: 60 },
+];
 
 const PHASE_COLORS: Record<Phase, string> = {
   IDLE: '#111827',     // dark slate
@@ -21,7 +37,7 @@ const PHASE_COLORS: Record<Phase, string> = {
   FINISHED: '#1d4ed8', // blue
 };
 
-const ITEM_HEIGHT = 40;
+const ITEM_HEIGHT = 38;
 const VISIBLE_ITEMS = 3;
 
 const ROUND_OPTIONS = Array.from({ length: 20 }, (_, i) => i + 1); // 1 to 20
@@ -39,7 +55,7 @@ export default function TimerScreen() {
 
   // Settings
   const [totalRounds, setTotalRounds] = useState(5);
-  const [prepSeconds, setPrepSeconds] = useState(10);  // 0:10 default
+  const [prepSeconds, setPrepSeconds] = useState(5);   // 0:05 default
   const [workSeconds, setWorkSeconds] = useState(300); // 5:00 default
   const [restSeconds, setRestSeconds] = useState(60);  // 1:00 default
   const [isMuted, setIsMuted] = useState(false);
@@ -54,7 +70,7 @@ export default function TimerScreen() {
   const bellPlayer = useAudioPlayer(require('../../assets/sounds/bell.wav'));
   const warningPlayer = useAudioPlayer(require('../../assets/sounds/warning.wav'));
 
-  // Refs (persist across renders without triggering redraws)
+  // Refs
   const endTimeRef = useRef<number | null>(null);
   const warningPlayedRef = useRef(false);
   const warningTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -86,12 +102,10 @@ export default function TimerScreen() {
     }
   };
 
-  // Clear any pending warning timeouts if the screen unmounts
   useEffect(() => {
     return () => clearWarningTimeouts();
   }, []);
 
-  // Split total seconds into minutes & seconds for the wheels
   const workMin = Math.floor(workSeconds / 60);
   const workSec = workSeconds % 60;
   const restMin = Math.floor(restSeconds / 60);
@@ -107,7 +121,6 @@ export default function TimerScreen() {
       const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
       setTimeLeft(remainingSec);
 
-      // Triple 10-second warning during WORK phase
       if (
         phase === 'WORK' &&
         remainingSec === 10 &&
@@ -151,6 +164,14 @@ export default function TimerScreen() {
     return () => clearInterval(interval);
   }, [isRunning, phase, currentRound, totalRounds, workSeconds, restSeconds, isMuted]);
 
+  const applyPreset = (preset: Preset) => {
+    setTotalRounds(preset.rounds);
+    setPrepSeconds(preset.prepSeconds);
+    setWorkSeconds(preset.workSeconds);
+    setRestSeconds(preset.restSeconds);
+    setTimeLeft(preset.workSeconds);
+  };
+
   const handleStart = () => {
     if (phase === 'IDLE' || phase === 'FINISHED') {
       warningPlayedRef.current = false;
@@ -168,7 +189,6 @@ export default function TimerScreen() {
         endTimeRef.current = Date.now() + workSeconds * 1000;
       }
     } else {
-      // Resuming from pause
       endTimeRef.current = Date.now() + timeLeft * 1000;
     }
     setIsRunning(true);
@@ -202,122 +222,163 @@ export default function TimerScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: PHASE_COLORS[phase] }]}>
-      {/* Mute toggle */}
-      <TouchableOpacity
-        style={styles.muteButton}
-        onPress={() => {
-          setIsMuted((prev) => {
-            if (!prev) clearWarningTimeouts();
-            return !prev;
-          });
-        }}
-      >
-        <Text style={styles.muteButtonText}>
-          {isMuted ? 'SOUND OFF' : 'SOUND ON'}
-        </Text>
-      </TouchableOpacity>
-
-      <Text style={styles.phaseLabel}>
-        {phase === 'IDLE'
-          ? 'READY'
-          : phase === 'PREP'
-          ? 'GET READY'
-          : phase === 'FINISHED'
-          ? 'SESSION COMPLETE'
-          : `${phase} — ROUND ${currentRound} / ${totalRounds}`}
-      </Text>
-
-      <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
-
-      {phase === 'IDLE' && (
-        <View style={styles.settingsBox}>
-          <View style={styles.wheelRow}>
-            <Text style={styles.wheelRowLabel}>PREP TIME</Text>
-            <View style={styles.timeWheelPair}>
-              <WheelPicker
-                items={SECOND_OPTIONS}
-                selectedValue={prepSeconds}
-                onValueChange={setPrepSeconds}
-                padZero
-              />
-              <Text style={styles.unitLabel}>s</Text>
-            </View>
-          </View>
-
-          <View style={styles.wheelRow}>
-            <Text style={styles.wheelRowLabel}>ROUNDS</Text>
-            <WheelPicker
-              items={ROUND_OPTIONS}
-              selectedValue={totalRounds}
-              onValueChange={setTotalRounds}
-            />
-          </View>
-
-          <View style={styles.wheelRow}>
-            <Text style={styles.wheelRowLabel}>ROUND TIME</Text>
-            <View style={styles.timeWheelPair}>
-              <WheelPicker
-                items={MINUTE_OPTIONS}
-                selectedValue={workMin}
-                onValueChange={(m) => updateWork(m, workSec)}
-                padZero
-              />
-              <Text style={styles.colon}>:</Text>
-              <WheelPicker
-                items={SECOND_OPTIONS}
-                selectedValue={workSec}
-                onValueChange={(s) => updateWork(workMin, s)}
-                padZero
-              />
-            </View>
-          </View>
-
-          <View style={styles.wheelRow}>
-            <Text style={styles.wheelRowLabel}>REST TIME</Text>
-            <View style={styles.timeWheelPair}>
-              <WheelPicker
-                items={MINUTE_OPTIONS}
-                selectedValue={restMin}
-                onValueChange={(m) => updateRest(m, restSec)}
-                padZero
-              />
-              <Text style={styles.colon}>:</Text>
-              <WheelPicker
-                items={SECOND_OPTIONS}
-                selectedValue={restSec}
-                onValueChange={(s) => updateRest(restMin, s)}
-                padZero
-              />
-            </View>
-          </View>
-        </View>
-      )}
-
-      <View style={styles.buttonRow}>
-        {!isRunning ? (
-          <TouchableOpacity style={[styles.button, styles.startButton]} onPress={handleStart}>
-            <Text style={styles.buttonText}>
-              {phase === 'IDLE' || phase === 'FINISHED' ? 'START' : 'RESUME'}
-            </Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={[styles.button, styles.pauseButton]} onPress={handlePause}>
-            <Text style={styles.buttonText}>PAUSE</Text>
-          </TouchableOpacity>
-        )}
-
-        {phase !== 'IDLE' && (
-          <TouchableOpacity style={[styles.button, styles.resetButton]} onPress={handleReset}>
-            <Text style={styles.buttonText}>RESET</Text>
-          </TouchableOpacity>
-        )}
+    <SafeAreaView
+      edges={['top', 'left', 'right']}
+      style={[styles.safeArea, { backgroundColor: PHASE_COLORS[phase] }]}
+    >
+      {/* Top header bar (no more absolute overlap!) */}
+      <View style={styles.topBar}>
+        <TouchableOpacity
+          style={styles.muteButton}
+          onPress={() => {
+            setIsMuted((prev) => {
+              if (!prev) clearWarningTimeouts();
+              return !prev;
+            });
+          }}
+        >
+          <Text style={styles.muteButtonText}>
+            {isMuted ? 'SOUND OFF' : 'SOUND ON'}
+          </Text>
+        </TouchableOpacity>
       </View>
-    </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
+        <Text style={styles.phaseLabel}>
+          {phase === 'IDLE'
+            ? 'READY'
+            : phase === 'PREP'
+            ? 'GET READY'
+            : phase === 'FINISHED'
+            ? 'SESSION COMPLETE'
+            : `${phase} — ROUND ${currentRound} / ${totalRounds}`}
+        </Text>
+
+        <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
+
+        {phase === 'IDLE' && (
+          <>
+            {/* One-Tap Presets */}
+            <View style={styles.presetRow}>
+              {PRESETS.map((preset) => {
+                const isActive =
+                  totalRounds === preset.rounds &&
+                  prepSeconds === preset.prepSeconds &&
+                  workSeconds === preset.workSeconds &&
+                  restSeconds === preset.restSeconds;
+
+                return (
+                  <TouchableOpacity
+                    key={preset.id}
+                    style={[styles.presetChip, isActive && styles.presetChipActive]}
+                    onPress={() => applyPreset(preset)}
+                  >
+                    <Text
+                      style={[
+                        styles.presetChipText,
+                        isActive && styles.presetChipTextActive,
+                      ]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.settingsBox}>
+              <View style={styles.wheelRow}>
+                <Text style={styles.wheelRowLabel}>PREP TIME</Text>
+                <View style={styles.timeWheelPair}>
+                  <WheelPicker
+                    items={SECOND_OPTIONS}
+                    selectedValue={prepSeconds}
+                    onValueChange={setPrepSeconds}
+                    padZero
+                  />
+                  <Text style={styles.unitLabel}>s</Text>
+                </View>
+              </View>
+
+              <View style={styles.wheelRow}>
+                <Text style={styles.wheelRowLabel}>ROUNDS</Text>
+                <WheelPicker
+                  items={ROUND_OPTIONS}
+                  selectedValue={totalRounds}
+                  onValueChange={setTotalRounds}
+                />
+              </View>
+
+              <View style={styles.wheelRow}>
+                <Text style={styles.wheelRowLabel}>ROUND TIME</Text>
+                <View style={styles.timeWheelPair}>
+                  <WheelPicker
+                    items={MINUTE_OPTIONS}
+                    selectedValue={workMin}
+                    onValueChange={(m) => updateWork(m, workSec)}
+                    padZero
+                  />
+                  <Text style={styles.colon}>:</Text>
+                  <WheelPicker
+                    items={SECOND_OPTIONS}
+                    selectedValue={workSec}
+                    onValueChange={(s) => updateWork(workMin, s)}
+                    padZero
+                  />
+                </View>
+              </View>
+
+              <View style={styles.wheelRow}>
+                <Text style={styles.wheelRowLabel}>REST TIME</Text>
+                <View style={styles.timeWheelPair}>
+                  <WheelPicker
+                    items={MINUTE_OPTIONS}
+                    selectedValue={restMin}
+                    onValueChange={(m) => updateRest(m, restSec)}
+                    padZero
+                  />
+                  <Text style={styles.colon}>:</Text>
+                  <WheelPicker
+                    items={SECOND_OPTIONS}
+                    selectedValue={restSec}
+                    onValueChange={(s) => updateRest(restMin, s)}
+                    padZero
+                  />
+                </View>
+              </View>
+            </View>
+          </>
+        )}
+
+        <View style={styles.buttonRow}>
+          {!isRunning ? (
+            <TouchableOpacity style={[styles.button, styles.startButton]} onPress={handleStart}>
+              <Text style={styles.buttonText}>
+                {phase === 'IDLE' || phase === 'FINISHED' ? 'START' : 'RESUME'}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={[styles.button, styles.pauseButton]} onPress={handlePause}>
+              <Text style={styles.buttonText}>PAUSE</Text>
+            </TouchableOpacity>
+          )}
+
+          {phase !== 'IDLE' && (
+            <TouchableOpacity style={[styles.button, styles.resetButton]} onPress={handleReset}>
+              <Text style={styles.buttonText}>RESET</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
-// Reusable scrollable wheel picker
+// Reusable scrollable wheel picker (syncs automatically when selectedValue changes)
 function WheelPicker({
   items,
   selectedValue,
@@ -330,18 +391,21 @@ function WheelPicker({
   padZero?: boolean;
 }) {
   const scrollRef = useRef<ScrollView>(null);
+  const hasMountedRef = useRef(false);
 
   useEffect(() => {
-    const initialIndex = items.indexOf(selectedValue);
-    if (initialIndex >= 0) {
+    const index = items.indexOf(selectedValue);
+    if (index >= 0) {
+      const animated = hasMountedRef.current;
+      hasMountedRef.current = true;
       setTimeout(() => {
         scrollRef.current?.scrollTo({
-          y: initialIndex * ITEM_HEIGHT,
-          animated: false,
+          y: index * ITEM_HEIGHT,
+          animated,
         });
       }, 0);
     }
-  }, []);
+  }, [selectedValue, items]);
 
   const handleScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offsetY = e.nativeEvent.contentOffset.y;
@@ -358,6 +422,7 @@ function WheelPicker({
         showsVerticalScrollIndicator={false}
         snapToInterval={ITEM_HEIGHT}
         decelerationRate="fast"
+        nestedScrollEnabled
         contentContainerStyle={{ paddingVertical: ITEM_HEIGHT }}
         onMomentumScrollEnd={handleScrollEnd}
         onScrollEndDrag={handleScrollEnd}
@@ -378,16 +443,18 @@ function WheelPicker({
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
+  },
+  topBar: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 4,
   },
   muteButton: {
-    position: 'absolute',
-    top: 48,
-    right: 24,
     backgroundColor: 'rgba(255,255,255,0.16)',
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -399,29 +466,63 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1,
   },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 32, // keeps START button comfortably above the tab bar
+  },
   phaseLabel: {
     color: '#e5e7eb',
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '700',
     letterSpacing: 2,
-    marginBottom: 8,
+    marginBottom: 4,
   },
   timerText: {
     color: '#ffffff',
-    fontSize: 96,
+    fontSize: 78,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
-    marginBottom: 24,
+    marginBottom: 14,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  presetChip: {
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  presetChipActive: {
+    backgroundColor: '#16a34a',
+    borderColor: '#22c55e',
+  },
+  presetChipText: {
+    color: '#e5e7eb',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  presetChipTextActive: {
+    color: '#ffffff',
   },
   settingsBox: {
     width: '100%',
     maxWidth: 360,
     backgroundColor: 'rgba(255,255,255,0.08)',
     borderRadius: 16,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    marginBottom: 28,
-    gap: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    marginBottom: 20,
+    gap: 6,
   },
   wheelRow: {
     flexDirection: 'row',
@@ -430,7 +531,7 @@ const styles = StyleSheet.create({
   },
   wheelRowLabel: {
     color: '#d1d5db',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
   },
   timeWheelPair: {
@@ -450,7 +551,7 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
   wheelContainer: {
-    width: 60,
+    width: 58,
     height: ITEM_HEIGHT * VISIBLE_ITEMS,
     overflow: 'hidden',
     position: 'relative',
@@ -471,13 +572,13 @@ const styles = StyleSheet.create({
   },
   wheelText: {
     color: 'rgba(255,255,255,0.45)',
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   wheelTextSelected: {
     color: '#ffffff',
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
   },
   buttonRow: {
@@ -485,7 +586,7 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   button: {
-    paddingVertical: 18,
+    paddingVertical: 16,
     paddingHorizontal: 36,
     borderRadius: 14,
   },
