@@ -1,3 +1,4 @@
+import { useAudioPlayer } from 'expo-audio';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   NativeScrollEvent,
@@ -21,7 +22,6 @@ const PHASE_COLORS: Record<Phase, string> = {
 const ITEM_HEIGHT = 40;
 const VISIBLE_ITEMS = 3;
 
-// Pre-build the arrays of numbers for each wheel
 const ROUND_OPTIONS = Array.from({ length: 20 }, (_, i) => i + 1); // 1 to 20
 const MINUTE_OPTIONS = Array.from({ length: 31 }, (_, i) => i);    // 0 to 30
 const SECOND_OPTIONS = Array.from({ length: 60 }, (_, i) => i);    // 0 to 59
@@ -37,6 +37,7 @@ export default function TimerScreen() {
   const [totalRounds, setTotalRounds] = useState(5);
   const [workSeconds, setWorkSeconds] = useState(300); // 5:00 default
   const [restSeconds, setRestSeconds] = useState(60);  // 1:00 default
+  const [isMuted, setIsMuted] = useState(false);
 
   // Live timer state
   const [phase, setPhase] = useState<Phase>('IDLE');
@@ -44,7 +45,46 @@ export default function TimerScreen() {
   const [timeLeft, setTimeLeft] = useState(300);
   const [isRunning, setIsRunning] = useState(false);
 
+  // Audio players
+  const bellPlayer = useAudioPlayer(require('../../assets/sounds/bell.mp3'));
+  const warningPlayer = useAudioPlayer(require('../../assets/sounds/warning.mp3'));
+
+  // Refs (persist across renders without triggering redraws)
   const endTimeRef = useRef<number | null>(null);
+  const warningPlayedRef = useRef(false);
+  const warningTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearWarningTimeouts = () => {
+    warningTimeoutsRef.current.forEach(clearTimeout);
+    warningTimeoutsRef.current = [];
+  };
+
+  const playSound = (player: ReturnType<typeof useAudioPlayer>) => {
+    if (isMuted) return;
+    player.seekTo(0);
+    player.play();
+  };
+
+  const playWarningTriple = () => {
+    if (isMuted) return;
+    clearWarningTimeouts();
+
+    const beeps = 3;
+    const gapMs = 250; // adjust if your warning.mp3 is longer/shorter
+
+    for (let i = 0; i < beeps; i++) {
+      const id = setTimeout(() => {
+        warningPlayer.seekTo(0);
+        warningPlayer.play();
+      }, i * gapMs);
+      warningTimeoutsRef.current.push(id);
+    }
+  };
+
+  // Clear any pending warning timeouts if the screen unmounts
+  useEffect(() => {
+    return () => clearWarningTimeouts();
+  }, []);
 
   // Split total seconds into minutes & seconds for the wheels
   const workMin = Math.floor(workSeconds / 60);
@@ -62,18 +102,33 @@ export default function TimerScreen() {
       const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
       setTimeLeft(remainingSec);
 
+      // Triple 10-second warning during WORK phase
+      if (
+        phase === 'WORK' &&
+        remainingSec === 10 &&
+        workSeconds > 10 &&
+        !warningPlayedRef.current
+      ) {
+        warningPlayedRef.current = true;
+        playWarningTriple();
+      }
+
       if (remainingMs <= 0) {
         if (phase === 'WORK') {
           if (currentRound < totalRounds) {
+            playSound(bellPlayer);
             setPhase('REST');
             setTimeLeft(restSeconds);
             endTimeRef.current = Date.now() + restSeconds * 1000;
           } else {
+            playSound(bellPlayer);
             setPhase('FINISHED');
             setIsRunning(false);
             endTimeRef.current = null;
           }
         } else if (phase === 'REST') {
+          warningPlayedRef.current = false;
+          playSound(bellPlayer);
           setCurrentRound((r) => r + 1);
           setPhase('WORK');
           setTimeLeft(workSeconds);
@@ -83,15 +138,19 @@ export default function TimerScreen() {
     }, 200);
 
     return () => clearInterval(interval);
-  }, [isRunning, phase, currentRound, totalRounds, workSeconds, restSeconds]);
+  }, [isRunning, phase, currentRound, totalRounds, workSeconds, restSeconds, isMuted]);
 
   const handleStart = () => {
     if (phase === 'IDLE' || phase === 'FINISHED') {
+      warningPlayedRef.current = false;
+      clearWarningTimeouts();
+      playSound(bellPlayer);
       setCurrentRound(1);
       setPhase('WORK');
       setTimeLeft(workSeconds);
       endTimeRef.current = Date.now() + workSeconds * 1000;
     } else {
+      // Resuming from pause
       endTimeRef.current = Date.now() + timeLeft * 1000;
     }
     setIsRunning(true);
@@ -100,6 +159,7 @@ export default function TimerScreen() {
   const handlePause = () => {
     setIsRunning(false);
     endTimeRef.current = null;
+    clearWarningTimeouts();
   };
 
   const handleReset = () => {
@@ -108,10 +168,12 @@ export default function TimerScreen() {
     setCurrentRound(1);
     setTimeLeft(workSeconds);
     endTimeRef.current = null;
+    warningPlayedRef.current = false;
+    clearWarningTimeouts();
   };
 
   const updateWork = (mins: number, secs: number) => {
-    const next = Math.max(5, mins * 60 + secs); // minimum 5s so timer isn't 00:00
+    const next = Math.max(5, mins * 60 + secs);
     setWorkSeconds(next);
     if (phase === 'IDLE') setTimeLeft(next);
   };
@@ -123,6 +185,21 @@ export default function TimerScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: PHASE_COLORS[phase] }]}>
+      {/* Mute toggle */}
+      <TouchableOpacity
+        style={styles.muteButton}
+        onPress={() => {
+          setIsMuted((prev) => {
+            if (!prev) clearWarningTimeouts();
+            return !prev;
+          });
+        }}
+      >
+        <Text style={styles.muteButtonText}>
+          {isMuted ? 'SOUND OFF' : 'SOUND ON'}
+        </Text>
+      </TouchableOpacity>
+
       <Text style={styles.phaseLabel}>
         {phase === 'IDLE'
           ? 'READY'
@@ -221,7 +298,6 @@ function WheelPicker({
 }) {
   const scrollRef = useRef<ScrollView>(null);
 
-  // Scroll to the starting default value on first load
   useEffect(() => {
     const initialIndex = items.indexOf(selectedValue);
     if (initialIndex >= 0) {
@@ -243,9 +319,7 @@ function WheelPicker({
 
   return (
     <View style={styles.wheelContainer}>
-      {/* Center highlight bar */}
       <View pointerEvents="none" style={styles.wheelHighlight} />
-
       <ScrollView
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
@@ -276,6 +350,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
+  },
+  muteButton: {
+    position: 'absolute',
+    top: 48,
+    right: 24,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  muteButtonText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1,
   },
   phaseLabel: {
     color: '#e5e7eb',
