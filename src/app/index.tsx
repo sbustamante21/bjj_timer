@@ -1,3 +1,4 @@
+import { useKeepAwake } from 'expo-keep-awake';
 import { useAudioPlayer } from 'expo-audio';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -33,6 +34,7 @@ function formatTime(totalSeconds: number): string {
 }
 
 export default function TimerScreen() {
+  useKeepAwake();
   // Settings
   const [totalRounds, setTotalRounds] = useState(5);
   const [workSeconds, setWorkSeconds] = useState(300); // 5:00 default
@@ -46,8 +48,8 @@ export default function TimerScreen() {
   const [isRunning, setIsRunning] = useState(false);
 
   // Audio players
-  const bellPlayer = useAudioPlayer(require('../../assets/sounds/bell.mp3'));
-  const warningPlayer = useAudioPlayer(require('../../assets/sounds/warning.mp3'));
+  const bellPlayer = useAudioPlayer(require('../../assets/sounds/bell.wav'));
+  const warningPlayer = useAudioPlayer(require('../../assets/sounds/warning.wav'));
 
   // Refs (persist across renders without triggering redraws)
   const endTimeRef = useRef<number | null>(null);
