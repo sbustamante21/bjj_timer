@@ -1,18 +1,41 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Tabs } from 'expo-router';
+import React from 'react';
+import { TimerProvider } from '../context/TimerContext';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
-
-SplashScreen.preventAutoHideAsync();
-
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+export default function RootLayout() {
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <TimerProvider>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarStyle: {
+            backgroundColor: '#0f172a',
+            borderTopColor: 'rgba(255,255,255,0.1)',
+          },
+          tabBarActiveTintColor: '#22c55e',
+          tabBarInactiveTintColor: '#94a3b8',
+        }}
+      >
+        <Tabs.Screen
+          name="index"
+          options={{
+            title: 'Timer',
+            tabBarIcon: ({ color, size }) => (
+              <Ionicons name="timer-outline" size={size} color={color} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="presets"
+          options={{
+            title: 'Presets',
+            tabBarIcon: ({ color, size }) => (
+              <Ionicons name="options-outline" size={size} color={color} />
+            ),
+          }}
+        />
+      </Tabs>
+    </TimerProvider>
   );
 }
