@@ -1,5 +1,5 @@
-import { useKeepAwake } from 'expo-keep-awake';
 import { useAudioPlayer } from 'expo-audio';
+import { useKeepAwake } from 'expo-keep-awake';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   NativeScrollEvent,
@@ -11,10 +11,11 @@ import {
   View,
 } from 'react-native';
 
-type Phase = 'IDLE' | 'WORK' | 'REST' | 'FINISHED';
+type Phase = 'IDLE' | 'PREP' | 'WORK' | 'REST' | 'FINISHED';
 
 const PHASE_COLORS: Record<Phase, string> = {
   IDLE: '#111827',     // dark slate
+  PREP: '#d97706',     // amber (get ready)
   WORK: '#15803d',     // green
   REST: '#b91c1c',     // red
   FINISHED: '#1d4ed8', // blue
@@ -35,8 +36,10 @@ function formatTime(totalSeconds: number): string {
 
 export default function TimerScreen() {
   useKeepAwake();
+
   // Settings
   const [totalRounds, setTotalRounds] = useState(5);
+  const [prepSeconds, setPrepSeconds] = useState(10);  // 0:10 default
   const [workSeconds, setWorkSeconds] = useState(300); // 5:00 default
   const [restSeconds, setRestSeconds] = useState(60);  // 1:00 default
   const [isMuted, setIsMuted] = useState(false);
@@ -47,7 +50,7 @@ export default function TimerScreen() {
   const [timeLeft, setTimeLeft] = useState(300);
   const [isRunning, setIsRunning] = useState(false);
 
-  // Audio players
+  // Audio players (.wav)
   const bellPlayer = useAudioPlayer(require('../../assets/sounds/bell.wav'));
   const warningPlayer = useAudioPlayer(require('../../assets/sounds/warning.wav'));
 
@@ -72,7 +75,7 @@ export default function TimerScreen() {
     clearWarningTimeouts();
 
     const beeps = 3;
-    const gapMs = 250; // adjust if your warning.mp3 is longer/shorter
+    const gapMs = 250; // adjust if your warning.wav is longer/shorter
 
     for (let i = 0; i < beeps; i++) {
       const id = setTimeout(() => {
@@ -116,7 +119,13 @@ export default function TimerScreen() {
       }
 
       if (remainingMs <= 0) {
-        if (phase === 'WORK') {
+        if (phase === 'PREP') {
+          warningPlayedRef.current = false;
+          playSound(bellPlayer);
+          setPhase('WORK');
+          setTimeLeft(workSeconds);
+          endTimeRef.current = Date.now() + workSeconds * 1000;
+        } else if (phase === 'WORK') {
           if (currentRound < totalRounds) {
             playSound(bellPlayer);
             setPhase('REST');
@@ -146,11 +155,18 @@ export default function TimerScreen() {
     if (phase === 'IDLE' || phase === 'FINISHED') {
       warningPlayedRef.current = false;
       clearWarningTimeouts();
-      playSound(bellPlayer);
       setCurrentRound(1);
-      setPhase('WORK');
-      setTimeLeft(workSeconds);
-      endTimeRef.current = Date.now() + workSeconds * 1000;
+
+      if (prepSeconds > 0) {
+        setPhase('PREP');
+        setTimeLeft(prepSeconds);
+        endTimeRef.current = Date.now() + prepSeconds * 1000;
+      } else {
+        playSound(bellPlayer);
+        setPhase('WORK');
+        setTimeLeft(workSeconds);
+        endTimeRef.current = Date.now() + workSeconds * 1000;
+      }
     } else {
       // Resuming from pause
       endTimeRef.current = Date.now() + timeLeft * 1000;
@@ -205,6 +221,8 @@ export default function TimerScreen() {
       <Text style={styles.phaseLabel}>
         {phase === 'IDLE'
           ? 'READY'
+          : phase === 'PREP'
+          ? 'GET READY'
           : phase === 'FINISHED'
           ? 'SESSION COMPLETE'
           : `${phase} — ROUND ${currentRound} / ${totalRounds}`}
@@ -214,6 +232,19 @@ export default function TimerScreen() {
 
       {phase === 'IDLE' && (
         <View style={styles.settingsBox}>
+          <View style={styles.wheelRow}>
+            <Text style={styles.wheelRowLabel}>PREP TIME</Text>
+            <View style={styles.timeWheelPair}>
+              <WheelPicker
+                items={SECOND_OPTIONS}
+                selectedValue={prepSeconds}
+                onValueChange={setPrepSeconds}
+                padZero
+              />
+              <Text style={styles.unitLabel}>s</Text>
+            </View>
+          </View>
+
           <View style={styles.wheelRow}>
             <Text style={styles.wheelRowLabel}>ROUNDS</Text>
             <WheelPicker
@@ -411,6 +442,12 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 20,
     fontWeight: '700',
+  },
+  unitLabel: {
+    color: '#d1d5db',
+    fontSize: 16,
+    fontWeight: '700',
+    marginLeft: 2,
   },
   wheelContainer: {
     width: 60,
