@@ -40,10 +40,12 @@ export default function TimerScreen() {
 
   const bellPlayer = useAudioPlayer(require('../../assets/sounds/bell.wav'));
   const warningPlayer = useAudioPlayer(require('../../assets/sounds/warning.wav'));
+  const beepPlayer = useAudioPlayer(require('../../assets/sounds/beep.wav'));
 
   const endTimeRef = useRef<number | null>(null);
   const warningPlayedRef = useRef(false);
   const warningTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const lastBeepSecRef = useRef<number | null>(null);
 
   // Keep the IDLE clock synced when settings/presets change in the Presets tab
   useEffect(() => {
@@ -93,6 +95,7 @@ export default function TimerScreen() {
       const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
       setTimeLeft(remainingSec);
 
+      // Existing 10-second triple warning (WORK only)
       if (
         phase === 'WORK' &&
         remainingSec === 10 &&
@@ -103,14 +106,27 @@ export default function TimerScreen() {
         playWarningTriple();
       }
 
+      // 3-2-1 countdown beep (end of WORK, end of PREP, and end of REST)
+      if (
+        (phase === 'WORK' || phase === 'PREP' || phase === 'REST') &&
+        remainingSec >= 1 &&
+        remainingSec <= 3 &&
+        lastBeepSecRef.current !== remainingSec
+      ) {
+        lastBeepSecRef.current = remainingSec;
+        playSound(beepPlayer);
+      }
+
       if (remainingMs <= 0) {
         if (phase === 'PREP') {
           warningPlayedRef.current = false;
+          lastBeepSecRef.current = null;
           playSound(bellPlayer);
           setPhase('WORK');
           setTimeLeft(workSeconds);
           endTimeRef.current = Date.now() + workSeconds * 1000;
         } else if (phase === 'WORK') {
+          lastBeepSecRef.current = null;
           if (currentRound < totalRounds) {
             playSound(bellPlayer);
             setPhase('REST');
@@ -124,6 +140,7 @@ export default function TimerScreen() {
           }
         } else if (phase === 'REST') {
           warningPlayedRef.current = false;
+          lastBeepSecRef.current = null;
           playSound(bellPlayer);
           setCurrentRound((r) => r + 1);
           setPhase('WORK');
@@ -139,6 +156,7 @@ export default function TimerScreen() {
   const handleStart = () => {
     if (phase === 'IDLE' || phase === 'FINISHED') {
       warningPlayedRef.current = false;
+      lastBeepSecRef.current = null;
       clearWarningTimeouts();
       setCurrentRound(1);
 
@@ -171,6 +189,7 @@ export default function TimerScreen() {
     setTimeLeft(workSeconds);
     endTimeRef.current = null;
     warningPlayedRef.current = false;
+    lastBeepSecRef.current = null;
     clearWarningTimeouts();
   };
 
